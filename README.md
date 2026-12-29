@@ -1,5 +1,7 @@
 # linum.sh
 
+[![tests](https://github.com/vinniboy021-blip/LinEnum/actions/workflows/tests.yml/badge.svg)](https://github.com/vinniboy021-blip/LinEnum/actions/workflows/tests.yml)
+
 Script de enumeração Linux e análise de escalonamento de privilégios, em
 **bash puro**, feito para pentest/auditoria de segurança ofensiva autorizada.
 

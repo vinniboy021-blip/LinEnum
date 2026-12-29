@@ -19,6 +19,8 @@
 - Achado crítico quando uma **capability perigosa está ativa dentro de um container**.
 - Integridade (size/mtime) de binários críticos sob `-v`.
 - Suíte de testes unitários (BATS) para as funções puras do script.
+- CI no GitHub Actions (`.github/workflows/tests.yml`): verifica sintaxe,
+  roda a suíte BATS e reporta ShellCheck a cada push/PR.
 
 ### Corrigido
 - `FS_EXCLUDE` como string não sofria word-splitting em bash
