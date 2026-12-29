@@ -1,0 +1,15 @@
+# Artefatos gerados pelo próprio linum.sh em execuções locais
+enum_*.log
+enum_*.json
+enum_*.html
+enum_*.creds.txt
+*.creds.txt
+
+# Dependências de teste instaladas localmente (npm install --no-save bats)
+node_modules/
+package.json
+package-lock.json
+
+# Diversos
+.DS_Store
+*.swp
