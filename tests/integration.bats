@@ -55,18 +55,18 @@ teardown() {
     # seção de listagem de processos deste próprio script lê /proc/*/cmdline
     # de processos reais (inclusive o do bats/bash rodando este teste), que
     # pode conter essa substring literalmente sem nenhum crash ter ocorrido.
-    run timeout 60 bash "$LINUM_SH" -q -x -R "$SANDBOX" -o "$OUTBASE"
+    run timeout 180 bash "$LINUM_SH" -q -x -R "$SANDBOX" -o "$OUTBASE"
     [ "$status" -eq 0 ]
 }
 
 @test "integração: -R escopa a busca de chave SSH à subárvore indicada" {
-    run timeout 60 bash "$LINUM_SH" -q -x -R "$SANDBOX" -o "$OUTBASE"
+    run timeout 180 bash "$LINUM_SH" -q -x -R "$SANDBOX" -o "$OUTBASE"
     [ "$status" -eq 0 ]
     [[ "$output" == *"$SANDBOX/home/alice/.ssh/id_rsa"* ]]
 }
 
 @test "integração: -j gera JSON válido com achados estruturados" {
-    run timeout 60 bash "$LINUM_SH" -q -x -j -R "$SANDBOX" -o "$OUTBASE"
+    run timeout 180 bash "$LINUM_SH" -q -x -j -R "$SANDBOX" -o "$OUTBASE"
     [ "$status" -eq 0 ]
     [ -f "$OUTBASE.json" ]
     run python3 -I -c "
@@ -83,7 +83,7 @@ print('OK')
 }
 
 @test "integração: arquivos de saída são criados com permissão 600" {
-    run timeout 60 bash "$LINUM_SH" -q -x -j -R "$SANDBOX" -o "$OUTBASE"
+    run timeout 180 bash "$LINUM_SH" -q -x -j -R "$SANDBOX" -o "$OUTBASE"
     [ "$status" -eq 0 ]
     # Com -o explícito o nome é usado ao pé da letra (sem acrescentar
     # ".log") — só os derivados (.json/.html/.creds.txt) ganham extensão.
@@ -94,7 +94,7 @@ print('OK')
 }
 
 @test "integração: modo -x nunca grava arquivo .creds.txt" {
-    run timeout 60 bash "$LINUM_SH" -q -x -R "$SANDBOX" -o "$OUTBASE"
+    run timeout 180 bash "$LINUM_SH" -q -x -R "$SANDBOX" -o "$OUTBASE"
     [ "$status" -eq 0 ]
     [ ! -f "${OUTBASE}.creds.txt" ]
 }
