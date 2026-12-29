@@ -1,5 +1,43 @@
 # Changelog
 
+## Não lançado
+
+### Adicionado
+- Opção `-R DIR`: escopa as varreduras baseadas em find (SUID/SGID,
+  graváveis, chaves SSH, busca de credenciais por regex/nome) a um
+  subdiretório ou ponto de montagem, em vez de sempre `/`. Não afeta a
+  lista de caminhos fixos de sistema (`/etc/shadow`, `~/.aws/...`), que
+  continua olhando o sistema real.
+- `tests/integration.bats`: suíte que roda o `linum.sh` de ponta a ponta
+  (não só funções isoladas) contra uma sandbox descartável — achou 2 bugs
+  reais logo na primeira execução (ver "Corrigido" abaixo).
+- `docker/`: lab Docker deliberadamente vulnerável (SUID em GTFOBins,
+  sudo NOPASSWD, cron gravável, shadow.bak exposto, chave SSH com
+  permissão errada, credenciais fake num `.env`) para testar o script
+  contra um alvo real sem tocar em nenhum sistema de verdade.
+- `CONTRIBUTING.md` com as armadilhas de bash já descobertas no projeto.
+- ShellCheck agora é GATE de verdade no CI (antes só reportava).
+
+### Corrigido
+- `cred_dump_environ`: `local pid="$1" ef="/proc/$pid/environ"` numa linha
+  só expande `$ef` ANTES de `pid` ser efetivamente atribuído nessa mesma
+  execução do `local` — `$pid` ainda valia o de fora da função (ou
+  unbound sob `set -u`), derrubando o script inteiro com "pid: unbound
+  variable" sempre que nenhuma varredura anterior deixava um `pid` global
+  residual por acidente. Corrigido separando em dois `local`.
+- `"${OUTFILE%.*}.json"` (e variantes para `.html`/`.creds.txt`) cortavam
+  no ÚLTIMO PONTO DE QUALQUER COMPONENTE do caminho, não só do nome do
+  arquivo — com `-o "$(mktemp -d)/out"` (mktemp gera `tmp.XXXXXXXXXX`,
+  que tem ponto), o JSON/HTML saíam no lugar ERRADO (`/tmp/tmp.json` em
+  vez de `.../tmp.XXXXXXXXXX/out.json`). Nova função `swap_ext()` troca a
+  extensão olhando só o nome do arquivo.
+- `finding_category`: categoria "D-Bus" nunca batia com a grafia real
+  "D-Bus" usada pelo próprio script (`[Dd]-?[Bb]us` exigia um caractere
+  entre o traço e "Bus"); achado pela nova suíte de testes unitários.
+- 5 avisos reais do ShellCheck (`-S warning`): 4 variáveis de `read`
+  nunca usadas (trocadas por `_`), 1 falso positivo documentado com
+  `shellcheck disable` (glob intencional em `BASELINE_GLOBS`).
+
 ## v10
 
 ### Adicionado

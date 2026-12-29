@@ -140,6 +140,28 @@ por contagem de chaves), nunca o script inteiro — ele faz parsing de
 `getopts`, `mktemp`, `trap` e `exec>tee`, que têm efeito colateral fora do
 contexto real de execução.
 
+Além disso, `tests/integration.bats` roda o `linum.sh` **de ponta a ponta**
+contra uma sandbox descartável (nunca contra `/`), pegando regressão que os
+testes de função isolada não cobrem:
+
+```bash
+./node_modules/.bin/bats tests/integration.bats
+```
+
+## Lab Docker
+
+Para testar contra um alvo real (não só sandbox vazia), o repositório
+inclui um container Debian deliberadamente vulnerável com vetores de
+privesc clássicos (SUID em GTFOBins, sudo NOPASSWD, cron gravável, backup
+de shadow exposto, chave SSH com permissão errada, credenciais fake num
+`.env`). Veja [`docker/README.md`](docker/README.md).
+
+```bash
+cd docker && docker compose build && docker compose run --rm linum-lab bash
+# dentro do container:
+bash linum.sh -q
+```
+
 ## Compatibilidade
 
 Testado em bash ≥ 4 (usa arrays associativos). Em ambientes com `awk`

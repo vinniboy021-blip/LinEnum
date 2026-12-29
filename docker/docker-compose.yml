@@ -1,0 +1,16 @@
+services:
+  linum-lab:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: linum-lab
+    # Isolado: sem portas publicadas, sem volumes do host além do script
+    # e de uma pasta de saída — não precisa (nem deve) ter acesso à rede
+    # ou ao filesystem real da máquina que roda o lab.
+    network_mode: none
+    volumes:
+      - ../linum.sh:/opt/linum/linum.sh:ro
+      - ./output:/opt/linum/output
+    working_dir: /opt/linum
+    tty: true
+    stdin_open: true

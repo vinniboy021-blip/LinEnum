@@ -18,21 +18,24 @@ jobs:
       - name: Instala bats-core (via npm, sem action de terceiros)
         run: npm install --no-save bats@1.11.0
 
-      - name: Roda a suíte de testes
+      - name: Roda a suíte de testes unitários (funções puras)
         run: ./node_modules/.bin/bats tests/linum.bats
+
+      - name: Roda a suíte de testes de integração (linum.sh ponta a ponta, em sandbox)
+        run: ./node_modules/.bin/bats tests/integration.bats
 
   shellcheck:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
-      - name: ShellCheck (relatório, não bloqueia o build)
+      - name: ShellCheck
         # shellcheck já vem pré-instalado nas imagens ubuntu-latest do
-        # GitHub Actions. linum.sh usa de propósito alguns padrões que o
-        # ShellCheck sinaliza (word-splitting intencional em listas de
-        # diretórios construídas dinamicamente, ex.: SEARCH_DIRS/SENS_DIRS).
-        # Por isso roda como relatório: revisar manualmente os avisos no
-        # log da action, em vez de travar o build.
+        # GitHub Actions. O script está limpo em -S warning (verificado
+        # localmente): as poucas exceções intencionais (glob não-citado em
+        # BASELINE_GLOBS) têm `# shellcheck disable=` inline com o motivo.
+        # Por isso roda como GATE de verdade — qualquer aviso novo quebra
+        # o build, em vez de só ser reportado.
         run: |
           command -v shellcheck || { sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck; }
-          shellcheck -S warning linum.sh || true
+          shellcheck -S warning linum.sh

@@ -93,6 +93,7 @@ CRED_LIMIT=4096
 CRED_MAX_MB=50
 TREE_DEPTH=3
 TREE_ROOT="/"
+SCAN_ROOT="/"
 OUTFILE=""
 TIMEOUT=120
 BASELINE_FILE=""
@@ -104,7 +105,7 @@ DIFF_FILE=""
 # Imprime a ajuda e sai com o código $1 (padrão 0). Chamada em -h e em
 # qualquer erro de parsing de opção.
 usage() {
-    echo "uso: $0 [-q] [-v] [-s] [-j] [-c] [-I] [-x] [-H] [-L N] [-M MB] [-d N] [-T DIR] [-o arquivo] [-t seg] [-B arquivo] [-D arquivo] [-h]"
+    echo "uso: $0 [-q] [-v] [-s] [-j] [-c] [-I] [-x] [-H] [-L N] [-M MB] [-d N] [-T DIR] [-R DIR] [-o arquivo] [-t seg] [-B arquivo] [-D arquivo] [-h]"
     echo "  -q  modo quick (pula seções detalhadas)"
     echo "  -v  modo verbose (inclui dmesg, virtualização, integridade de binários)"
     echo "  -s  pula varreduras lentas"
@@ -116,7 +117,13 @@ usage() {
     echo "  -L  limite de bytes por arquivo ao expor conteúdo (padrão: 4096; 0 = sem limite)"
     echo "  -M  teto em MB do dump de credenciais consolidado (padrão: 50; 0 = sem teto)"
     echo "  -d  profundidade da árvore de diretórios (padrão: 3; 0 = só o topo)"
-    echo "  -T  diretório raiz da árvore (padrão: /)"
+    echo "  -T  diretório raiz da árvore exibida (padrão: /; só a listagem visual)"
+    echo "  -R  diretório raiz das varreduras baseadas em find: SUID/SGID,"
+    echo "      graváveis, chaves SSH, busca de credenciais por regex e por nome"
+    echo "      (padrão: /; escopa a um subdiretório/ponto de montagem/imagem"
+    echo "      montada para análise). NÃO afeta a lista de caminhos fixos de"
+    echo "      sistema conhecidos (/etc/shadow, /root/.ssh/..., ~/.aws/...),"
+    echo "      que sempre olha o sistema real — fazem sentido só nele"
     echo "  -o  arquivo de saída"
     echo "  -t  timeout em segundos por comando pesado (padrão: 120)"
     echo "  -B  arquivo com baseline de SUID customizado (um caminho por linha)"
@@ -124,7 +131,7 @@ usage() {
     echo "  -h  esta ajuda"
     exit "${1:-0}"
 }
-while getopts ":qvsjcIxHo:t:L:M:d:T:B:D:h" opt; do
+while getopts ":qvsjcIxHo:t:L:M:d:T:R:B:D:h" opt; do
     case "$opt" in
         q) QUIET=1 ;;
         v) VERBOSE=1 ;;
@@ -140,6 +147,7 @@ while getopts ":qvsjcIxHo:t:L:M:d:T:B:D:h" opt; do
         M) CRED_MAX_MB="$OPTARG" ;;
         d) TREE_DEPTH="$OPTARG" ;;
         T) TREE_ROOT="$OPTARG" ;;
+        R) SCAN_ROOT="$OPTARG" ;;
         B) BASELINE_FILE="$OPTARG" ;;
         D) DIFF_FILE="$OPTARG" ;;
         h) usage 0 ;;
@@ -158,17 +166,55 @@ if [ "$CREDS_ONLY" -eq 1 ] && [ "$SAFE_MODE" -eq 1 ]; then
 fi
 case "$TREE_DEPTH" in ''|*[!0-9]*) echo "-d requer inteiro" >&2; usage 1 ;; esac
 [ -d "$TREE_ROOT" ] || { echo "-T: diretório não existe: $TREE_ROOT" >&2; usage 1; }
+[ -d "$SCAN_ROOT" ] || { echo "-R: diretório não existe: $SCAN_ROOT" >&2; usage 1; }
+# Normaliza para sem barra final (exceto "/" em si), simplifica a
+# concatenação em scan_path() mais abaixo.
+[ "$SCAN_ROOT" != "/" ] && SCAN_ROOT="${SCAN_ROOT%/}"
 
 # ============================================================
 # UTILIDADES DE BASH PURO
 # ============================================================
 # Verifica se um binário existe no PATH, sem depender de `which`.
+# Junta SCAN_ROOT (opção -R) a um caminho absoluto típico de sistema
+# ("/etc" -> "$SCAN_ROOT/etc"), usado para escopar as varreduras pesadas
+# (SUID/graváveis/SSH, busca de credenciais/arquivos sensíveis) a um
+# subdiretório ou ponto de montagem específico. Com SCAN_ROOT="/" (padrão)
+# devolve o caminho como veio, sem custo extra.
+scan_path() {
+    local p="$1"
+    if [ "$SCAN_ROOT" = "/" ]; then printf '%s' "$p"
+    else printf '%s' "$SCAN_ROOT$p"; fi
+}
+# Recebe caminhos absolutos candidatos ("/etc" "/home" ...), aplica
+# scan_path() (escopo -R) a cada um e imprime (separados por espaço) só
+# os que existem como diretório. Usado para montar SEARCH_DIRS/SENS_DIRS
+# sem repetir o mesmo loop "escopa + testa -d" em cada seção de busca.
+build_dir_list() {
+    local d sp out=""
+    for d in "$@"; do
+        sp=$(scan_path "$d")
+        [ -d "$sp" ] && out="$out $sp"
+    done
+    printf '%s' "$out"
+}
 haveset() { command -v "$1" >/dev/null 2>&1; }
 # Equivalente a `basename` em bash puro (remove tudo até a última "/").
 p_basename() { local p="$1"; echo "${p##*/}"; }
 # Equivalente a `dirname` em bash puro: devolve "/" ou "." quando não há
 # diretório pai explícito no caminho informado.
 p_dirname()  { local p="$1"; case "$p" in */*) p="${p%/*}"; [ -z "$p" ] && p="/" ;; *) p="." ;; esac; echo "$p"; }
+# Troca a extensão de um caminho pela extensão $2, olhando só o NOME do
+# arquivo (componente final) via p_basename — não "${path%.*}" direto no
+# caminho inteiro, que corta no ÚLTIMO PONTO de QUALQUER COMPONENTE,
+# inclusive do diretório. Bug real encontrado: com -o "$(mktemp -d)/out"
+# (mktemp -d gera "tmp.XXXXXXXXXX", que tem ponto), "${OUTFILE%.*}.json"
+# virava "/tmp/tmp.json" em vez de ".../tmp.XXXXXXXXXX/out.json".
+swap_ext() {
+    local path="$1" newext="$2" dir base
+    dir=$(p_dirname "$path"); base=$(p_basename "$path")
+    if [ "$dir" = "." ]; then printf '%s.%s' "${base%.*}" "$newext"
+    else printf '%s/%s.%s' "$dir" "${base%.*}" "$newext"; fi
+}
 # Escapa a entrada (stdin) para uso como valor dentro de uma string JSON
 # (backslash, aspas, tab, CR, LF). Em bash puro para evitar a pegadinha do
 # `sed` com caractere de controle literal; `$(cat)` descarta o newline
@@ -414,7 +460,12 @@ cred_dump_file() {
 # processo de outro usuário lido via /proc/<pid>/environ. Também respeita
 # -x (safe) e o teto de -M.
 cred_dump_environ() {
-    local pid="$1" ef="/proc/$pid/environ"
+    # Dois `local` separados de propósito: numa única linha "local a=X
+    # b=...$a..." o bash expande TODOS os valores (inclusive $a) antes de
+    # qualquer atribuição ser efetivada, então $a ainda seria o valor de
+    # fora da função (ou unbound sob set -u) — não o X recém-atribuído.
+    local pid="$1"
+    local ef="/proc/$pid/environ"
     [ -r "$ef" ] || return 0
     if [ "$SAFE_MODE" -eq 1 ]; then
         echo "    (environ de pid $pid não exposto — modo -x/safe ativo)"
@@ -570,9 +621,9 @@ proc_route() {
 
 # Tabela ARP lida de /proc/net/arp (substitui `ip neigh`/`arp -n`).
 proc_arp() {
-    local f=/proc/net/arp ip hwtype flags hwaddr _ mask dev
+    local f=/proc/net/arp ip flags hwaddr dev
     [ -r "$f" ] || return
-    tail -n +2 "$f" 2>/dev/null | while read -r ip hwtype flags hwaddr _ mask dev; do
+    tail -n +2 "$f" 2>/dev/null | while read -r ip _ flags hwaddr _ _ dev; do
         printf '%-16s %-17s dev=%-8s flags=%s\n' "$ip" "$hwaddr" "$dev" "$flags"
     done
 }
@@ -595,8 +646,8 @@ proc_sessions() {
 
 # Tempo ligado via /proc/uptime (substitui `uptime`).
 proc_uptime() {
-    local up idle h
-    read -r up idle < /proc/uptime 2>/dev/null
+    local up h
+    read -r up _ < /proc/uptime 2>/dev/null
     up=${up%.*}
     h=$(awk -v u="$up" 'BEGIN{printf "%.1f", u/3600}')
     printf 'uptime: %s segundos (%s horas)\n' "$up" "$h"
@@ -617,9 +668,9 @@ proc_environ() {
 # Endereços IPv6 configurados, lidos de /proc/net/if_inet6 (substitui
 # `ip -6 addr`).
 proc_if_inet6() {
-    local f=/proc/net/if_inet6 hex ifidx plen scope flags dev
+    local f=/proc/net/if_inet6 hex plen dev
     [ -r "$f" ] || return
-    while read -r hex ifidx plen scope flags dev; do
+    while read -r hex _ plen _ _ dev; do
         printf '%-12s inet6=%s:%s:%s:%s:%s:%s:%s:%s/%s\n' \
             "$dev" "${hex:0:4}" "${hex:4:4}" "${hex:8:4}" "${hex:12:4}" \
             "${hex:16:4}" "${hex:20:4}" "${hex:24:4}" "${hex:28:4}" "$plen"
@@ -770,7 +821,7 @@ echo
 
 if [ "$IDENTITY_ONLY" -eq 1 ]; then
     if [ "$JSON" -eq 1 ]; then
-        JSONFILE="${OUTFILE%.*}.json"; [ -z "$OUTFILE" ] && JSONFILE="$BASENAME.json"
+        JSONFILE=$(swap_ext "$OUTFILE" json); [ -z "$OUTFILE" ] && JSONFILE="$BASENAME.json"
         ( umask 077
           {
             printf '{\n'
@@ -805,16 +856,25 @@ fi
 # então o find recebia tudo como um único argumento inválido e falhava
 # com "paths must precede expression" sempre que havia NFS/CIFS montado.
 FS_EXCLUDE=()
-if find / -maxdepth 0 -fstype nfs >/dev/null 2>&1; then
+if find "$SCAN_ROOT" -maxdepth 0 -fstype nfs >/dev/null 2>&1; then
     FS_EXCLUDE=( \( -fstype nfs -o -fstype nfs4 -o -fstype cifs -o -fstype smbfs \) -prune -o )
 fi
 # Forma serializada (cada token escapado com %q) para repassar o array a
 # subshells via variável de ambiente, já que arrays não são exportáveis.
 FS_EXCLUDE_STR=$(printf '%q ' "${FS_EXCLUDE[@]}")
 
+# Caminhos pseudo-fs/voláteis a podar das varreduras pesadas, relativos a
+# SCAN_ROOT (opção -R). Com SCAN_ROOT="/" (padrão) são os literais de
+# sempre; escopados a um subdiretório, cobrem o caso de uma árvore que
+# tenha seus próprios /proc, /sys etc. montados (ex.: chroot, imagem de
+# disco montada para análise).
+P_PROC=$(scan_path /proc); P_SYS=$(scan_path /sys); P_DEV=$(scan_path /dev)
+P_RUN=$(scan_path /run); P_TMP=$(scan_path /tmp); P_DOCKER=$(scan_path /var/lib/docker)
+
 if [ "$CREDS_ONLY" -eq 0 ]; then
 section "VARREDURA DO FILESYSTEM"
 note "Coletando SUID/SGID, graváveis e chaves SSH EM PARALELO (timeout ${TIMEOUT}s por varredura; tempo de parede ~1x, não 3x)..."
+[ "$SCAN_ROOT" != "/" ] && note "Varreduras escopadas a $SCAN_ROOT (-R)"
 
 # Detecção de -writable (rápida) feita no foreground para manter a ordem
 # da nota de aviso antes de disparar as varreduras.
@@ -830,9 +890,9 @@ else WR_TEST=(-perm -o+w); note "find sem -writable (BusyBox?): usando apenas wo
 # pipefail (ativo no topo) garante que o 124 do `tmo` atravesse o pipe
 # da varredura de graváveis e chegue ao $? capturado no subshell.
 (
-    tmo find / \
-        \( -path /proc -o -path /sys -o -path /dev -o -path /run -o -path /tmp \
-           -o -path /var/lib/docker \) -prune -o \
+    tmo find "$SCAN_ROOT" \
+        \( -path "$P_PROC" -o -path "$P_SYS" -o -path "$P_DEV" -o -path "$P_RUN" -o -path "$P_TMP" \
+           -o -path "$P_DOCKER" \) -prune -o \
         "${FS_EXCLUDE[@]}" \
         \( -perm -4000 -o -perm -2000 \) -type f -print 2>/dev/null > "$CACHE_SUID"
     echo "$?" > "$CACHE_SUID.rc"
@@ -844,9 +904,9 @@ if [ "$IS_ROOT" -eq 1 ]; then
     : > "$CACHE_WRIT"; echo 0 > "$CACHE_WRIT.rc"
 else
     (
-        tmo find / \
-            \( -path /proc -o -path /sys -o -path /dev -o -path /run \
-               -o -path /var/lib/docker \) -prune -o \
+        tmo find "$SCAN_ROOT" \
+            \( -path "$P_PROC" -o -path "$P_SYS" -o -path "$P_DEV" -o -path "$P_RUN" \
+               -o -path "$P_DOCKER" \) -prune -o \
             "${FS_EXCLUDE[@]}" \
             "${WR_TEST[@]}" -print 2>/dev/null \
             | while IFS= read -r p; do
@@ -859,9 +919,9 @@ else
 fi
 
 (
-    tmo find / \
-        \( -path /proc -o -path /sys -o -path /dev -o -path /run \
-           -o -path /var/lib/docker \) -prune -o \
+    tmo find "$SCAN_ROOT" \
+        \( -path "$P_PROC" -o -path "$P_SYS" -o -path "$P_DEV" -o -path "$P_RUN" \
+           -o -path "$P_DOCKER" \) -prune -o \
         "${FS_EXCLUDE[@]}" \
         \( -name "id_rsa" -o -name "id_ed25519" -o -name "id_ecdsa" -o -name "authorized_keys" \) \
         -type f -print 2>/dev/null > "$CACHE_SSH"
@@ -1386,6 +1446,8 @@ fi
 is_baseline_suid() {
     local f="$1" g
     echo "$BASELINE" | tr ' ' '\n' | grep -qxF "$f" && return 0
+    # shellcheck disable=SC2254 # $g É para casar como glob (não literal);
+    # citá-lo quebraria o próprio recurso de BASELINE_GLOBS.
     for g in $BASELINE_GLOBS; do case "$f" in $g) return 0 ;; esac; done
     return 1
 }
@@ -1649,10 +1711,7 @@ info "Credenciais em configs (grep regex — CONTEÚDO EXPOSTO):"
 CRED_RE='(password|passwd|api[_-]?key|secret|token|auth)[[:space:]]*[:=]'
 if [ "$SKIP_SLOW" -eq 1 ]; then note "Busca de credenciais em configs pulada (-s)"
 else
-    SEARCH_DIRS=""
-    for d in /etc /var/www /opt /srv /home /root /usr/local/etc /usr/local/app; do
-        [ -d "$d" ] && SEARCH_DIRS="$SEARCH_DIRS $d"
-    done
+    SEARCH_DIRS=$(build_dir_list /etc /var/www /opt /srv /home /root /usr/local/etc /usr/local/app)
     cred_search() {
         local dirs="$LINUM_DIRS" re="$LINUM_RE" excl=()
         [ -n "${LINUM_EXCL:-}" ] && eval "excl=( $LINUM_EXCL )"
@@ -1689,10 +1748,7 @@ echo
 info "Arquivos sensíveis por nome (CONTEÚDO EXPOSTO):"
 if [ "$SKIP_SLOW" -eq 1 ]; then note "Busca por nome pulada (-s)"
 else
-    SENS_DIRS=""
-    for d in /etc /var/www /opt /srv /home /root /var/backups /backup /tmp /usr/local; do
-        [ -d "$d" ] && SENS_DIRS="$SENS_DIRS $d"
-    done
+    SENS_DIRS=$(build_dir_list /etc /var/www /opt /srv /home /root /var/backups /backup /tmp /usr/local)
     find_sensitive_names() {
         local dirs="$LINUM_DIRS" excl=()
         [ -n "${LINUM_EXCL:-}" ] && eval "excl=( $LINUM_EXCL )"
@@ -2048,7 +2104,7 @@ if [ -s "$CRED_DUMP_FILE" ]; then
     grep '^RÓTULO:' "$CRED_DUMP_FILE" 2>/dev/null | sort | uniq -c | sort -rn | sed 's/^/    /'
     echo
     if [ -n "$OUTFILE" ]; then
-        CRED_OUT="${OUTFILE%.*}.creds.txt"
+        CRED_OUT=$(swap_ext "$OUTFILE" "creds.txt")
         ( umask 077 && cp "$CRED_DUMP_FILE" "$CRED_OUT" ) 2>/dev/null
         chmod 600 "$CRED_OUT" 2>/dev/null
         [ -f "$CRED_OUT" ] && info "Dump consolidado salvo em: $CRED_OUT (permissão 600)"
@@ -2125,7 +2181,7 @@ if [ -n "$DIFF_FILE" ]; then
 fi
 
 if [ "$JSON" -eq 1 ]; then
-    if [ -n "$OUTFILE" ]; then JSONFILE="${OUTFILE%.*}.json"; else JSONFILE="$BASENAME.json"; fi
+    if [ -n "$OUTFILE" ]; then JSONFILE=$(swap_ext "$OUTFILE" json); else JSONFILE="$BASENAME.json"; fi
     ID_USER=$(get_username | json_esc)
     ID_HOST=$(get_hostname | json_esc)
     ID_UID=$(get_uid)
@@ -2169,7 +2225,7 @@ fi
 # &, <, > e aspas de cada texto antes de injetar, para o achado não poder
 # quebrar/injetar markup no relatório.
 if [ "$HTML_OUT" -eq 1 ]; then
-    if [ -n "$OUTFILE" ]; then HTMLFILE="${OUTFILE%.*}.html"; else HTMLFILE="$BASENAME.html"; fi
+    if [ -n "$OUTFILE" ]; then HTMLFILE=$(swap_ext "$OUTFILE" html); else HTMLFILE="$BASENAME.html"; fi
     html_esc() { sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g' -e 's/"/\&quot;/g'; }
     HC_N=$(grep -c '^CRITICO|' "$SUMMARY_FILE" 2>/dev/null); HC_N=${HC_N:-0}
     HA_N=$(grep -c '^ALTO|'    "$SUMMARY_FILE" 2>/dev/null); HA_N=${HA_N:-0}

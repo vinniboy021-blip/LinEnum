@@ -10,6 +10,9 @@ node_modules/
 package.json
 package-lock.json
 
+# Saída do lab Docker
+docker/output/
+
 # Diversos
 .DS_Store
 *.swp
