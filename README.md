@@ -10,11 +10,6 @@ depende de nenhum binário de sistema** além de um punhado de utilitários de
 texto POSIX já presentes em qualquer BusyBox. Toda a coleta lê `/proc` e
 `/sys` diretamente.
 
-> ⚠️ **Aviso legal.** Fora do modo `-x` (safe), este script expõe conteúdo de
-> credenciais e arquivos sensíveis em texto claro no log. Use apenas em
-> ambiente sob autorização explícita (pentest, CTF, laboratório próprio) e
-> trate os arquivos gerados como material classificado.
-
 ## Por que "zero dependência de sistema"?
 
 Ferramentas de enumeração tradicionais assumem `ps`, `ss`/`netstat`, `ip`,
