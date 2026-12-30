@@ -8,6 +8,13 @@ services:
     # e de uma pasta de saída — não precisa (nem deve) ter acesso à rede
     # ou ao filesystem real da máquina que roda o lab.
     network_mode: none
+    # O usuário dentro do container é alice (uid 1000) — bate com o uid
+    # 1000 "padrão" da maioria das distros em single-user, mas se o seu
+    # usuário local tiver outro uid, ajuste aqui ou troque USER no
+    # Dockerfile. Sem isso o bind mount de ./output pode nascer root:root
+    # no host (criado pelo próprio compose) e dar "Permission denied" ao
+    # escrever -o/-j/-H — rode `mkdir -p output && chmod 777 output` antes
+    # do primeiro `docker compose run` se isso acontecer.
     volumes:
       - ../linum.sh:/opt/linum/linum.sh:ro
       - ./output:/opt/linum/output

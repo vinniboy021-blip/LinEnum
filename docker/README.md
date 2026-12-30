@@ -1,6 +1,6 @@
 # Lab Docker do linum.sh
 
-Container Debian deliberadamente mal configurado, com vetores de privesc
+Container Ubuntu deliberadamente mal configurado, com vetores de privesc
 clássicos, só para testar o `linum.sh` contra um alvo real sem tocar em
 nenhum sistema de verdade. Todas as "credenciais" aqui são **fake**.
 
@@ -23,6 +23,7 @@ fluxo completo "enumerar como usuário comum → achar vetor → escalar".
 
 ```bash
 cd docker
+mkdir -p output && chmod 777 output   # evita "Permission denied" ao gravar -o/-j/-H
 docker compose build
 docker compose run --rm linum-lab bash
 ```

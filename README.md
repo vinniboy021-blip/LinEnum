@@ -151,13 +151,13 @@ testes de função isolada não cobrem:
 ## Lab Docker
 
 Para testar contra um alvo real (não só sandbox vazia), o repositório
-inclui um container Debian deliberadamente vulnerável com vetores de
+inclui um container Ubuntu deliberadamente vulnerável com vetores de
 privesc clássicos (SUID em GTFOBins, sudo NOPASSWD, cron gravável, backup
 de shadow exposto, chave SSH com permissão errada, credenciais fake num
 `.env`). Veja [`docker/README.md`](docker/README.md).
 
 ```bash
-cd docker && docker compose build && docker compose run --rm linum-lab bash
+cd docker && mkdir -p output && chmod 777 output && docker compose build && docker compose run --rm linum-lab bash
 # dentro do container:
 bash linum.sh -q
 ```

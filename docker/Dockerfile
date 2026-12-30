@@ -6,7 +6,7 @@
 # real num lab como este.
 #
 # Uso: ver docker/README.md ou a seção "Lab Docker" do README principal.
-FROM debian:bookworm-slim
+FROM ubuntu:22.04
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
         sudo vim openssh-client python3 ca-certificates \
